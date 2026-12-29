@@ -11,6 +11,12 @@ program for each lock, before you touch the code.
 ![Predicted and measured speedups for eleven cases](docs/img/validation.svg)
 
 ```sh
+curl -L https://github.com/Hellblazer704/lock-whatif/releases/download/v0.1.0/lock-whatif-0.1.0-linux-x86_64.tar.gz | tar xz
+```
+
+The binaries need x86-64 Linux with glibc 2.35 or newer. To build from source (C++20 compiler, CMake):
+
+```sh
 git clone https://github.com/Hellblazer704/lock-whatif && cd lock-whatif
 cmake -S . -B build && cmake --build build -j && sudo cmake --install build
 ```
