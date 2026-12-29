@@ -76,6 +76,14 @@ and *tries* the second. If that fails, it lets go of the first and starts again 
 The recorded order is therefore not a safe order, and replaying it as if the thread had waited
 deadlocked the simulation.
 
+## Programs nobody tuned for
+
+A model that fits the programs it was developed on proves little. So when it was done, I generated 30
+random programs, predicted a random fix for each, and then ran the fixed versions. The mean error was
+4.1%. Fourteen of the fixes made less than 10% difference, though, and "no gain" is an easy answer. For
+the other 16 the mean was 6.4%. The two worst, 25% and 21.5%, were both cases of splitting a saturated
+lock with more threads than cores. I do not know yet why the real programs gain less there.
+
 ## Somebody else's program
 
 LevelDB keeps its block cache in 16 shards, each with a mutex, and has done so for years. That makes a

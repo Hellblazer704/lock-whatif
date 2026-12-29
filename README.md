@@ -90,7 +90,7 @@ lock-whatif predict --shorten 1=50% --cores 16 # half the work gone, on 16 cores
 ```
 
 Columns of the report: `waited` is total time threads waited; `busy` is how often the lock was
-taken already; `1/2 out` and `all out` move half or all of the work under the lock to after the
+taken already when a thread wanted it; `1/2 out` and `all out` move half or all of the work under the lock to after the
 unlock; `split 8` makes 8 locks of it.
 
 If the main thread sleeps for a fixed time while others work, as many benchmarks do, use
@@ -138,10 +138,23 @@ with 5 replay seeds each. Reproduce with `lock-whatif validate --runs 7` and
 
 Small programs: mean error 8.4%, worst 34.7%. LevelDB: mean 9.9%, worst 23.3%.
 
-Read these with two things in mind. The eight small programs were written for this project and
-used while the model was being developed, so they flatter it. LevelDB is somebody else's code;
-its 4-thread case was also looked at during development, its 2- and 8-thread cases were not.
-Between runs on this machine a single error moves by several points.
+The eight small programs were used while the model was being developed, so they say little about
+new programs. The 4-thread LevelDB case was also looked at then, the other two were not. Between runs
+on this machine a single error moves by several points.
+
+**Programs the model had never seen.** After the model was finished, 30 programs were generated from
+seeds 1 to 30, with random numbers of threads and locks, hold times and gaps, and a random fix. All 30
+are listed in [docs/results/random.txt](docs/results/random.txt), and nothing was tuned afterwards.
+
+| | Programs | Mean error | Median | Worst |
+|---|---:|---:|---:|---:|
+| all | 30 | 4.1% | 1.5% | 25.0% |
+| fix changed the run time by 10% or more | 16 | 6.4% | 3.7% | 25.0% |
+
+The two worst (25% and 21.5%) both predict too much from splitting a nearly always busy lock in
+a program with more threads than cores. These programs are simple loops from one generator, so real
+software will do worse; LevelDB is the better guide there. To repeat it, or to try new seeds, run
+`python3 bench/random_programs.py build/bin 1 30`.
 
 Recording slows a single thread down like this:
 
@@ -170,6 +183,8 @@ Recording slows a single thread down like this:
 - Only pthread synchronization is visible. Spin locks, atomics, raw futexes (including
   `std::atomic::wait`, `std::counting_semaphore` and OpenMP), Go and Java locks are not. Time lost
   there is replayed unchanged and reported when it is large.
+- **Splitting a saturated lock with more threads than cores is overestimated**, by up to 25% in the
+  tests above. The cause has not been found.
 - `split` assumes that requests spread evenly. A hot key will do worse.
 - A lock used with a condition variable cannot be split in a prediction.
 - The program must be dynamically linked against glibc and must exit normally.

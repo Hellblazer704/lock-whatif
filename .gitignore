@@ -1,2 +1,3 @@
 build*/
 *.lwtrace/
+__pycache__/

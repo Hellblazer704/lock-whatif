@@ -2,15 +2,18 @@
 // variant that do the same work, so the measured speedup is the effect of one lock change.
 //
 //   lwi-workloads <name> <before|after>
+//   lwi-workloads random:<seed> <before|after|describe>
 //
 // "Work" is a hash loop calibrated by iteration count, not by time, so both variants execute
 // the same instructions.
 #include <pthread.h>
 
 #include <atomic>
+#include <cmath>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <mutex>
@@ -241,6 +244,61 @@ void blocking(bool after) {
   });
 }
 
+// Random programs, for checking predictions on something nobody tuned the model for. The seed
+// decides the number of threads and locks, how long each lock is held, how much work lies
+// between, and which fix `after` applies to the first lock: 8 stripes, or 80% of the work done
+// after unlocking.
+PaddedMutex random_target[8], random_other[2];
+struct RandomPlan {
+  int threads, others;
+  double hold[3], gap;  // microseconds
+  bool split;
+  int iterations;
+};
+RandomPlan plan(std::uint64_t seed) {
+  std::uint64_t r = spin(seed * 0x9e3779b97f4a7c15ull, 8);
+  auto uniform = [&] {
+    r = spin(r, 1);
+    return static_cast<double>(r >> 11) / 9007199254740992.0;
+  };
+  auto between = [&](double low, double high) { return low * std::pow(high / low, uniform()); };
+  RandomPlan p{};
+  p.threads = 2 + static_cast<int>(uniform() * 7);
+  p.others = static_cast<int>(uniform() * 3);
+  double per_iteration = 0;
+  for (double& h : p.hold) h = between(0.3, 60);
+  p.gap = between(1, 100);
+  p.split = uniform() < 0.5;
+  per_iteration = p.gap + p.hold[0];
+  for (int i = 0; i < p.others; ++i) per_iteration += p.hold[i + 1];
+  // About 0.6 s of CPU time in total.
+  p.iterations = static_cast<int>(600000 / per_iteration / p.threads);
+  return p;
+}
+void random_program(std::uint64_t seed, bool after) {
+  const RandomPlan p = plan(seed);
+  parallel(p.threads, [&](int id) {
+    std::uint64_t r = seed * 31 + static_cast<std::uint64_t>(id) + 1, sum = 0;
+    auto work = [&](double us) { sum += spin(sum, static_cast<int>(us * kUs)); };
+    for (int i = 0; i < p.iterations; ++i) {
+      r = spin(r, 1);
+      const double jitter = 0.5 + static_cast<double>(r >> 11) / 9007199254740992.0;
+      const double out = after && !p.split ? 0.8 : 0;
+      {
+        std::lock_guard g(random_target[after && p.split ? (r >> 5) % 8 : 0].m);
+        work(p.hold[0] * jitter * (1 - out));
+      }
+      if (out > 0) work(p.hold[0] * jitter * out);
+      work(p.gap * jitter);
+      for (int o = 0; o < p.others; ++o) {
+        std::lock_guard g(random_other[o].m);
+        work(p.hold[o + 1] * jitter);
+      }
+    }
+    sink += sum;
+  });
+}
+
 struct Entry {
   const char* name;
   void (*run)(bool);
@@ -254,6 +312,16 @@ constexpr Entry kEntries[] = {{"cache", cache},   {"logger", logger},     {"queu
 int main(int argc, char** argv) {
   if (argc == 3) {
     const bool after = std::strcmp(argv[2], "after") == 0;
+    if (std::strncmp(argv[1], "random:", 7) == 0) {
+      const std::uint64_t seed = std::strtoull(argv[1] + 7, nullptr, 10);
+      if (std::strcmp(argv[2], "describe") == 0) {
+        const RandomPlan p = plan(seed);
+        std::printf("%d %d %.2f %.2f %s\n", p.threads, p.others, p.hold[0], p.gap, p.split ? "split" : "move-out");
+      } else {
+        random_program(seed, after);
+      }
+      return 0;
+    }
     for (const Entry& e : kEntries) {
       if (std::strcmp(argv[1], e.name) != 0) continue;
       e.run(after);
