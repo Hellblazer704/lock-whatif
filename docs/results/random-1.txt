@@ -1,0 +1,36 @@
+seed threads locks  held us  gap us  change   predicted  measured   error  on paper   error
+   1       5     2    57.97    76.8  move-out     2.10x     2.11x   -0.4%     1.69x  -19.8%
+   2       4     2     0.38    47.3  split        1.00x     1.00x   -0.4%     1.00x   -0.4%
+   3       7     3    39.15    63.9  move-out     1.77x     1.82x   -2.7%     1.34x  -26.4%
+   4       2     2    15.23     1.9  split        1.00x     1.02x   -2.0%     1.00x   -2.0%
+   5       8     2     0.36    80.3  split        1.01x     1.00x   +0.8%     1.00x   -0.2%
+   6       2     3     4.66     5.9  split        1.01x     1.08x   -6.4%     1.00x   -7.3%
+   7       8     3    14.47     4.5  move-out     1.00x     1.01x   -0.8%     1.00x   -0.8%
+   8       6     1     1.21     7.1  move-out     1.74x     1.53x  +13.5%     1.00x  -34.8%
+   9       2     2     9.49    12.0  move-out     1.31x     1.30x   +1.0%     1.00x  -22.9%
+  10       3     3     0.43     5.5  split        1.00x     1.00x   -0.2%     1.00x   -0.2%
+  11       3     1    14.53    50.4  move-out     1.18x     1.20x   -1.6%     1.00x  -16.6%
+  12       4     2    11.89    10.3  split        2.75x     2.83x   -2.9%     2.03x  -28.3%
+  13       7     2     3.80     6.2  split        1.00x     1.00x   +0.3%     1.00x   +0.3%
+  14       2     3     5.47    11.4  move-out     1.00x     0.99x   +0.9%     1.00x   +0.9%
+  15       8     3     5.70     1.6  move-out     1.00x     1.00x   -0.5%     1.00x   -0.5%
+  16       2     1    36.74     4.8  move-out     2.09x     2.14x   -2.5%     1.73x  -19.3%
+  17       4     3    12.79    17.5  split        1.56x     1.57x   -0.8%     1.35x  -14.1%
+  18       3     2    44.38    98.8  move-out     1.02x     1.02x   +0.1%     1.00x   -1.9%
+  19       4     2     0.65     2.2  move-out     1.00x     1.00x   -0.1%     1.00x   -0.1%
+  20       7     2     7.59    56.2  move-out     1.19x     1.12x   +5.9%     1.00x  -11.0%
+  21       4     1     2.36     2.7  split        4.75x     4.60x   +3.2%     1.78x  -61.3%
+  22       2     3     3.87     6.4  move-out     1.00x     1.00x   +0.2%     1.00x   +0.2%
+  23       6     3    49.81    49.9  move-out     2.31x     2.32x   -0.4%     1.89x  -18.5%
+  24       8     2     2.93     2.3  split        1.57x     1.95x  -19.6%     1.62x  -17.0%
+  25       8     1     3.82    38.2  move-out     1.21x     1.12x   +8.1%     1.00x  -10.6%
+  26       5     2    10.56     2.4  split        4.41x     3.87x  +14.0%     3.03x  -21.6%
+  27       7     2     0.47    14.3  move-out     1.00x     1.02x   -1.7%     1.00x   -1.7%
+  28       7     1    43.14     2.7  split        4.13x     3.34x  +23.7%     3.71x  +11.1%
+  29       4     2     0.50    74.0  move-out     1.00x     1.00x   +0.1%     1.00x   +0.1%
+  30       4     2     8.77    24.5  move-out     1.54x     1.58x   -2.3%     1.00x  -36.6%
+
+simulated, all: 30 programs, mean error 3.9%, median 1.3%, worst 23.7%
+on paper,  all: 30 programs, mean error 12.9%, median 10.8%, worst 61.3%
+simulated, run time changed by 10% or more: 16 programs, mean error 6.4%, median 2.8%, worst 23.7%
+on paper,  run time changed by 10% or more: 16 programs, mean error 23.1%, median 19.6%, worst 61.3%

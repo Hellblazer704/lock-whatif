@@ -11,7 +11,11 @@ fail() { echo "FAIL: $1"; exit 1; }
 grep -q 'index_lock' "$tmp/report" || fail "report does not name index_lock"
 grep -q 'Moving work out of .*index_lock.* helps most' "$tmp/report" || fail "wrong lock on top"
 grep -q '</html>' "$tmp/t.html" || fail "no timeline"
-"$bin/lock-whatif" predict "$tmp/t" --move-out index_lock=90% | grep -q 'Predicted speedup: 1\.[2-9]' || fail "prediction out of range"
+"$bin/lock-whatif" predict "$tmp/t" --move-out index_lock=90% > "$tmp/predicted"
+# How much the fix brings depends on how fast this machine hands a lock over; that it brings a
+# good deal does not.
+sed -n 's/^Predicted speedup: \([0-9.]*\)x.*/\1/p' "$tmp/predicted" |
+  awk '{ ok = $1 >= 1.2 && $1 <= 3 } END { exit !ok }' || { cat "$tmp/predicted"; fail "prediction out of range"; }
 "$bin/lock-whatif" predict "$tmp/t" --cores 1 --shorten index_lock=80% | grep -q 'Predicted speedup' || fail "--cores"
 
 # Without symbols, different locks must still be told apart.

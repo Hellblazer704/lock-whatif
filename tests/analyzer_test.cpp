@@ -239,6 +239,14 @@ TEST(the_most_awaited_lock_can_be_irrelevant) {
   CHECK_NEAR(x[1].speedup, 1.0, 0.001);
 }
 
+TEST(paper_estimate_takes_the_tightest_limit) {
+  std::vector<Op> t{lock(0), work(30), lock(0), work(10), unlock(0), unlock(0), work(60)};
+  const Program p = program({t, t, t}, 1);
+  CHECK_NEAR(paper_estimate_ns(p, 1) / 1000, 300, 0.01);  // cores
+  CHECK_NEAR(paper_estimate_ns(p, 8) / 1000, 120, 0.01);  // lock: 3 x 40, counted once
+  CHECK_NEAR(paper_estimate_ns(program({t}, 1), 8) / 1000, 100, 0.01);  // longest thread
+}
+
 // ------------------------------------------------------------------ trace
 
 TEST(trace_becomes_work_and_locks) {

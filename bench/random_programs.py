@@ -35,7 +35,7 @@ def seconds(*cmd):
 
 
 rows = []
-print(f"{'seed':>4} {'threads':>7} {'locks':>5} {'held us':>8} {'gap us':>7}  {'change':<9}{'predicted':>9} {'measured':>9} {'error':>7}")
+print(f"{'seed':>4} {'threads':>7} {'locks':>5} {'held us':>8} {'gap us':>7}  {'change':<9}{'predicted':>9} {'measured':>9} {'error':>7} {'on paper':>9} {'error':>7}")
 with tempfile.TemporaryDirectory() as tmp:
     for seed in range(a.first, a.last + 1):
         name = f"random:{seed}"
@@ -47,11 +47,13 @@ with tempfile.TemporaryDirectory() as tmp:
         trace = f"{tmp}/t"
         out(tool, "record", "-o", trace, "--", workload, name, "before")
         flag = ["--split", "random_target=8"] if change == "split" else ["--move-out", "random_target=80%"]
-        predicted = float(re.search(r"Predicted speedup: ([\d.]+)x", out(tool, "predict", trace, *flag))[1])
+        answer = out(tool, "predict", trace, *flag)
+        predicted = float(re.search(r"Predicted speedup: ([\d.]+)x", answer)[1])
+        paper = float(re.search(r"Estimate without simulating .*: ([\d.]+)x", answer)[1])
         measured = statistics.median(before) / statistics.median(after)
         error = (predicted / measured - 1) * 100
-        rows.append((seed, threads, int(others) + 1, float(hold), float(gap), change, predicted, round(measured, 3), round(error, 1)))
-        print("{:>4} {:>7} {:>5} {:>8.2f} {:>7.1f}  {:<9}{:>8.2f}x {:>8.2f}x {:>+6.1f}%".format(*rows[-1]), flush=True)
+        rows.append((seed, threads, int(others) + 1, float(hold), float(gap), change, predicted, round(measured, 3), round(error, 1), paper, round((paper / measured - 1) * 100, 1)))
+        print("{:>4} {:>7} {:>5} {:>8.2f} {:>7.1f}  {:<9}{:>8.2f}x {:>8.2f}x {:>+6.1f}% {:>8.2f}x {:>+6.1f}%".format(*rows[-1]), flush=True)
 
 
 def summary(label, errors):
@@ -61,11 +63,14 @@ def summary(label, errors):
 
 
 print()
-summary("all", [r[8] for r in rows])
+changed = [r for r in rows if not 1 / 1.1 < r[7] < 1.1]
+summary("simulated, all", [r[8] for r in rows])
+summary("on paper,  all", [r[10] for r in rows])
 # "No gain" is an easy answer when a lock hardly matters, so also look at the others alone.
-summary("fix changed the run time by 10% or more", [r[8] for r in rows if not 1 / 1.1 < r[7] < 1.1])
+summary("simulated, run time changed by 10% or more", [r[8] for r in changed])
+summary("on paper,  run time changed by 10% or more", [r[10] for r in changed])
 if a.csv:
     with a.csv.open("w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["seed", "threads", "locks", "held_us", "gap_us", "change", "predicted", "measured", "error_pct"])
+        w.writerow(["seed", "threads", "locks", "held_us", "gap_us", "change", "predicted", "measured", "error_pct", "paper", "paper_error_pct"])
         w.writerows(rows)

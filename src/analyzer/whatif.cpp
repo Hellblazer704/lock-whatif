@@ -100,9 +100,45 @@ Program apply_change(const Program& program, const Change& change, std::uint64_t
   return program;
 }
 
+double paper_estimate_ns(const Program& program, int cores) {
+  double work = 0, longest = 0;
+  std::vector<double> held(program.locks.size(), 0);
+  for (const auto& ops : program.threads) {
+    double path = 0;
+    std::vector<std::uint32_t> holding;
+    for (const Op& op : ops) {
+      const auto ns = static_cast<double>(op.ns);
+      if (op.kind == OpKind::kCompute || op.kind == OpKind::kDelay) {
+        if (op.kind == OpKind::kCompute) work += ns;
+        path += ns;
+        for (std::size_t i = 0; i < holding.size(); ++i)
+          if (std::find(holding.begin(), holding.begin() + static_cast<std::ptrdiff_t>(i),
+                        holding[i]) == holding.begin() + static_cast<std::ptrdiff_t>(i))
+            held[holding[i]] += ns;
+      } else if (op.kind == OpKind::kLock) {
+        holding.push_back(op.id);
+      } else if (op.kind == OpKind::kUnlock) {
+        auto it = std::find(holding.rbegin(), holding.rend(), op.id);
+        if (it != holding.rend()) holding.erase(std::next(it).base());
+      }
+    }
+    longest = std::max(longest, path);
+  }
+  double t = std::max(longest, work / (cores > 0 ? cores : program.cpus));
+  for (double h : held) t = std::max(t, h);
+  return t;
+}
+
 Prediction predict(const Program& program, const std::vector<Change>& changes,
                    const PredictOptions& options) {
-  return predict_all(program, {changes}, options)[0];
+  Prediction p = predict_all(program, {changes}, options)[0];
+  if (p.ok) {
+    Program edited = program;
+    for (const Change& c : changes) edited = apply_change(edited, c, 1);
+    const double after = paper_estimate_ns(edited, options.cores);
+    if (after > 0) p.paper_speedup = paper_estimate_ns(program, options.cores) / after;
+  }
+  return p;
 }
 
 std::vector<Prediction> predict_all(const Program& program,

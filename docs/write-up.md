@@ -78,17 +78,28 @@ deadlocked the simulation.
 
 ## Programs nobody tuned for
 
-A model that fits the programs it was developed on proves little. So when it was done, I generated 30
+A model that fits the programs it was developed on proves little. So when it was done, I generated 90
 random programs, predicted a random fix for each, and then ran the fixed versions. The mean error was
-4.1%. Fourteen of the fixes made less than 10% difference, though, and "no gain" is an easy answer. For
-the other 16 the mean was 6.4%. The two worst, 25% and 21.5%, were both cases of splitting a saturated
-lock with more threads than cores. I do not know yet why the real programs gain less there.
+5.0% and the worst 26.5%. In 41 of them the fix made less than 10% difference, though, and "no gain" is
+an easy answer. For the other 49 the mean error was 7.8%.
+
+Is that good? There is a much simpler way to guess. A program cannot finish before its CPU time divided
+by the cores, before its busiest lock has been held for as long as it is held in total, or before its
+longest thread is through. Take the largest of the three before and after the fix. For the same 49
+programs that is off by 25.7% on average. It has no idea that handing over a lock costs time, and on
+these machines that is often most of the problem.
+
+What is left has a direction: 9 of the 10 largest errors promise too much, mostly for locks that are very
+busy or held very briefly. I do not know yet why the real programs gain less there.
 
 ## Somebody else's program
 
-LevelDB keeps its block cache in 16 shards, each with a mutex, and has done so for years. That makes a
-good test: rebuild it with one shard, record that, and ask what 16 would bring. With 4 threads the
-prediction was 1.63x and the released version really is 1.53x faster. With 8 threads both were 1.55x.
-With 2 threads the prediction was 1.33x and the truth 1.73x. The critical sections there last about
-0.2 µs, where the cost of moving cache lines between cores matters, and the model has no idea of
-those. In all three cases the report did put the cache lock at the top.
+LevelDB keeps its block cache in 16 shards, each with a mutex. That makes a good test: rebuild it with one
+shard, record that, and ask what 16 would bring. With 4 threads the prediction was 1.63x, and the released
+version really was 1.53x faster. With 8 threads both were 1.55x.
+
+I was pleased with that match until the test was repeated on other machines. With 8 threads the error was
+then 3% on one and 25% on another. With 2 threads it had been 23% the first time and was 7% the next. The
+critical sections there last about 0.2 µs, where the cost of moving cache lines between cores matters, and
+the model has no idea of those. The honest summary is "within about 25%". In every run whose report I
+kept, it did put the cache lock at the top.

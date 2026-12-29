@@ -225,6 +225,9 @@ int print_prediction(const Program& p, const std::vector<Change>& changes,
   }
   std::printf("Predicted speedup: %.2fx (%.2f to %.2f over %d replays), %s -> %s\n", r.speedup, r.low,
               r.high, options.seeds, ms(r.baseline_ns).c_str(), ms(r.changed_ns).c_str());
+  if (options.metric == Metric::kTotal)
+    std::printf("Estimate without simulating (cores, busiest lock, longest thread): %.2fx\n",
+                r.paper_speedup);
   print_quality(p, r.baseline_ns, options.metric);
   for (const GroupStats& s : group_stats(p))
     for (const Change& c : changes)

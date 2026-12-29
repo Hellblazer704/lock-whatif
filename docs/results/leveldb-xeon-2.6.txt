@@ -1,0 +1,4 @@
+threads    1 shard 16 shards  measured  predicted   error
+2           402 ms    309 ms     1.30x      1.39x   +6.9%
+4           781 ms    530 ms     1.47x      1.49x   +1.2%
+8          1567 ms   1056 ms     1.48x      1.44x   -3.0%

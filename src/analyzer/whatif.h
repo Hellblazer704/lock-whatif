@@ -25,6 +25,11 @@ std::string why_not(const Program& program, const Change& change);
 // kSplit:   each critical section takes one of `ways` locks, chosen at random.
 Program apply_change(const Program& program, const Change& change, std::uint64_t seed = 1);
 
+// The shortest time the work could take if threads never got in each other's way beyond three
+// limits: the cores, the busiest lock, and the longest thread. This is the estimate one makes
+// on paper, kept as a yardstick for the simulator.
+double paper_estimate_ns(const Program& program, int cores);
+
 struct Prediction {
   bool ok = false;
   std::string problem;
@@ -32,6 +37,7 @@ struct Prediction {
   double changed_ns = 0;
   double speedup = 1;      // median over seeds
   double low = 1, high = 1;
+  double paper_speedup = 1;  // the same ratio from paper_estimate_ns
 };
 
 enum class Metric { kTotal, kWorkers };
