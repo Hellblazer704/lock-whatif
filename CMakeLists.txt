@@ -14,7 +14,6 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 find_package(Threads REQUIRED)
-include(GNUInstallDirs)
 
 add_compile_options(-Wall -Wextra -Wshadow)
 option(LOCK_WHATIF_WERROR "Treat warnings as errors" OFF)
@@ -42,7 +41,7 @@ target_link_libraries(lwi-workloads PRIVATE Threads::Threads)
 add_executable(lwi-overhead bench/overhead.cpp)
 target_link_libraries(lwi-overhead PRIVATE Threads::Threads)
 
-install(TARGETS lock-whatif lwi-workloads RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS lock-whatif lwi-workloads RUNTIME DESTINATION bin)
 install(TARGETS lockwhatif LIBRARY DESTINATION lib/lock-whatif)
 
 include(CTest)
