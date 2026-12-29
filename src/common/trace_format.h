@@ -11,7 +11,7 @@
 
 namespace lockwhatif {
 
-inline constexpr int kFormatVersion = 1;
+inline constexpr int kFormatVersion = 2;
 
 enum class EventType : std::uint8_t {
   kThreadStart = 1,   // obj = sequence number of the matching kCreate, 0 for the main thread
@@ -39,6 +39,8 @@ enum class EventType : std::uint8_t {
   kFlushBegin,        // the shim is writing its own buffer; the analyzer removes this time
   kFlushEnd,
   kDropped,           // obj = events lost because a write failed or the size limit was hit
+  kTryLock,           // like kLock and kReadLock, but by a call that would not have waited
+  kTryReadLock,
 };
 
 // 24 bytes. `meta` holds the type in the top byte and a 56-bit payload (usually the

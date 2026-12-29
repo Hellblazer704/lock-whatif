@@ -108,7 +108,7 @@ Trace read_trace(const fs::path& dir, int pid) {
       std::uint64_t last = 0;
       for (Event& ev : t.events) {
         const auto ty = static_cast<int>(ev.type());
-        if (ty < 1 || ty > static_cast<int>(EventType::kDropped))
+        if (ty < 1 || ty > static_cast<int>(EventType::kTryReadLock))
           throw std::runtime_error("corrupt event in " + e.path().string());
         ev.ts = ev.ts <= t0 ? 0
                             : static_cast<std::uint64_t>(static_cast<double>(ev.ts - t0) *
@@ -231,7 +231,36 @@ std::uint64_t median(std::vector<std::uint64_t> v) {
 
 }  // namespace
 
-Program build_program(const Trace& trace) {
+void WakeCosts::refine(const std::vector<std::uint64_t>& releases,
+                       const std::vector<std::uint64_t>& waits,
+                       std::vector<std::uint64_t> latencies) {
+  constexpr std::size_t kEnough = 50;
+  // Slow releases come in two kinds: a system call that found nobody asleep, and a wake-up.
+  std::vector<std::uint64_t> empty, real;
+  for (std::uint64_t v : releases) (v < wake_call_ns / 2 ? empty : real).push_back(v);
+  if (empty.size() >= kEnough) empty_wake_ns = median(empty);
+  if (real.size() >= kEnough) wake_call_ns = median(real);
+
+  // Nothing wakes faster than the calibration's fastest wake-ups. Shorter waits never slept,
+  // and shorter "latencies" belong to waiters that were already awake.
+  const std::uint64_t floor = latency_ns.empty() ? 5000 : latency_ns[latency_ns.size() / 100];
+  std::vector<std::uint64_t> awake;
+  for (std::uint64_t v : waits)
+    if (v < floor) awake.push_back(v);
+  // These waits include the rest of the holder's critical section, so take a low quantile.
+  if (awake.size() >= kEnough) {
+    auto q = awake.begin() + static_cast<std::ptrdiff_t>(awake.size() / 4);
+    std::nth_element(awake.begin(), q, awake.end());
+    retry_ns = std::max(retry_ns, *q);
+  }
+  std::erase_if(latencies, [&](std::uint64_t v) { return v < floor; });
+  if (latencies.size() >= kEnough) {
+    std::sort(latencies.begin(), latencies.end());
+    latency_ns = std::move(latencies);
+  }
+}
+
+Program build_program(const Trace& trace, const WakeCosts& calibrated) {
   Program prog;
   prog.exe = trace.meta.count("exe") ? trace.meta.at("exe") : "";
   prog.cpus = static_cast<int>(std::max<std::uint64_t>(1, meta_u64(trace, "cpus")));
@@ -287,6 +316,7 @@ Program build_program(const Trace& trace) {
       std::uint64_t wall = e.ts - prev;
       const std::uint64_t cost = std::min(wall, trace.hook_cost_ns);
       b.compute(wall - cost);
+      prog.hook_ns += cost;
       prev = e.ts;
     };
     auto waited = [&](std::uint64_t wall) {
@@ -336,6 +366,12 @@ Program build_program(const Trace& trace) {
           segment(e);
           acquire(e, OpKind::kReadLock, 0, false);
           break;
+        case EventType::kTryLock:
+        case EventType::kTryReadLock:
+          segment(e);
+          acquire(e, e.type() == EventType::kTryLock ? OpKind::kLock : OpKind::kReadLock, 0, false);
+          b.ops.back().arg = kAcquiredByTry;
+          break;
         case EventType::kLockBegin:
         case EventType::kReadLockBegin: {
           segment(e);
@@ -364,9 +400,14 @@ Program build_program(const Trace& trace) {
           break;
         case EventType::kUnlockEnd:
         case EventType::kSignalEnd:
-          // Waking a waiter; the simulator charges for this only when someone waits.
-          release_costs.push_back(e.ts - prev);
-          prev = e.ts;
+          // Waking a waiter; the simulator charges for this only when someone waits. A release
+          // too quick for a system call was merely a cache miss, which stays with the work.
+          if (e.ts - prev >= calibrated.empty_wake_ns) {
+            release_costs.push_back(e.ts - prev);
+            prev = e.ts;
+          } else {
+            segment(e);
+          }
           break;
         case EventType::kCondWaitBegin:
           segment(e);
@@ -496,28 +537,26 @@ Program build_program(const Trace& trace) {
     if (!open.empty()) close();
   }
 
-  // Wake-up latency: release of a lock to the return of the waiter that got it next.
+  // Wake-up latency: release of a lock to the return of the waiter that got it next. Only count
+  // a release by a thread that was itself woken for the lock. Otherwise an earlier wake-up may
+  // still be under way (its lock was snatched by a running thread), and the waiter that then
+  // arrives looks as if it had woken in no time.
+  std::vector<std::uint64_t> latencies, all_waits;
   lock_points.resize(prog.locks.size());
   for (auto& points : lock_points) {
     std::sort(points.begin(), points.end(), [](const LockPoint& a, const LockPoint& b) {
       return a.ts < b.ts || (a.ts == b.ts && !a.acquire && b.acquire);
     });
-    for (std::size_t i = 1; i < points.size(); ++i) {
-      if (points[i].acquire && !points[i - 1].acquire && points[i].wait > 10'000)
-        prog.costs.latency_ns.push_back(points[i].ts - points[i - 1].ts);
+    for (std::size_t i = 2; i < points.size(); ++i) {
+      if (points[i].acquire && !points[i - 1].acquire && points[i].wait > 10'000 &&
+          points[i - 2].acquire && points[i - 2].wait > 10'000)
+        latencies.push_back(points[i].ts - points[i - 1].ts);
     }
+    for (const LockPoint& p : points)
+      if (p.wait > 0) all_waits.push_back(p.wait);
   }
-  if (prog.costs.latency_ns.size() < 50) {
-    prog.costs.latency_ns.clear();
-  } else if (prog.costs.latency_ns.size() > 20'000) {
-    std::vector<std::uint64_t> thin;
-    const std::size_t step = prog.costs.latency_ns.size() / 10'000;
-    for (std::size_t i = 0; i < prog.costs.latency_ns.size(); i += step)
-      thin.push_back(prog.costs.latency_ns[i]);
-    prog.costs.latency_ns = std::move(thin);
-  }
-  std::sort(prog.costs.latency_ns.begin(), prog.costs.latency_ns.end());
-  if (release_costs.size() >= 50) prog.costs.wake_call_ns = median(release_costs);
+  prog.costs = calibrated;
+  prog.costs.refine(release_costs, all_waits, std::move(latencies));
 
   // Split out the delays and count CPU work.
   for (Builder& b : builders) {

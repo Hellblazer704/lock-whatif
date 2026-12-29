@@ -11,8 +11,8 @@ namespace lockwhatif {
 enum class OpKind : std::uint8_t {
   kCompute,    // ns of CPU work
   kDelay,      // ns off the CPU for reasons the trace does not explain (sleep, I/O)
-  kLock,       // id = lock
-  kReadLock,   // id = lock
+  kLock,       // id = lock, arg = kAcquiredByTry if a trylock call got it
+  kReadLock,   // likewise
   kUnlock,     // id = lock
   kWait,       // id = lock released while waiting, arg = signal that ended the wait
   kSignal,     // id = signal
@@ -27,6 +27,8 @@ struct Op {
   std::uint32_t arg = 0;
   std::uint64_t ns = 0;
 };
+
+inline constexpr std::uint32_t kAcquiredByTry = 1;
 
 struct LockInfo {
   std::uint64_t address = 0;
@@ -43,8 +45,14 @@ struct LockInfo {
 // What the kernel charges for blocking and waking on this machine.
 struct WakeCosts {
   std::uint64_t retry_ns = 600;                // a futex wait that finds the lock free again
+  std::uint64_t empty_wake_ns = 600;           // a wake-up call that finds nobody asleep
   std::uint64_t wake_call_ns = 2500;           // CPU time the releasing thread spends waking
   std::vector<std::uint64_t> latency_ns;       // sorted samples: release to running
+
+  // Replaces these calibrated costs with ones seen in the trace, where there are enough.
+  void refine(const std::vector<std::uint64_t>& releases,
+              const std::vector<std::uint64_t>& short_waits,
+              std::vector<std::uint64_t> latencies);
 };
 
 struct Program {
@@ -63,6 +71,7 @@ struct Program {
   std::uint64_t recorded_ns = 0;               // first to last event of the whole process
   std::uint64_t recorded_workers_ns = 0;       // first thread creation to last worker end
   std::uint64_t compute_ns = 0;
+  std::uint64_t hook_ns = 0;                   // time the recorder itself took, estimated
   std::uint64_t unexplained_ns = 0;            // off-CPU time with no recorded cause
   std::uint64_t events = 0;
   std::uint64_t dropped = 0;

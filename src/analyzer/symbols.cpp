@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -165,21 +166,36 @@ std::string run_tool(const std::vector<std::string>& args) {
   return out;
 }
 
-struct Frame { std::string function, where; };
+struct Frame {
+  std::string function, where;
+  bool system_header = false;
+};
 
-bool is_wrapper(const std::string& f) {
+// Code that only passes a lock call on: library internals, and classes such as MutexLock that
+// projects wrap around a mutex. Naming those would give every lock the same name.
+bool is_wrapper(const Frame& frame) {
+  if (frame.system_header) return true;
+  const std::string& f = frame.function;
+  std::string last = f.substr(0, f.find('('));
+  if (auto colon = last.rfind(':'); colon != std::string::npos) last.erase(0, colon + 1);
+  for (char& c : last) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  for (const char* w : {"lock", "mutexlock", "lockguard", "scopedlock", "autolock", "acquire",
+                        "readerlock", "writerlock", "mutex_lock"})
+    if (last == w) return true;
   for (const char* prefix : {"std::", "__gthread", "__gnu_cxx::", "pthread_", "void std::", "bool std::"})
     if (f.starts_with(prefix)) return true;
   return f.empty() || f == "??" || f == "start_thread" || f == "clone3" || f == "__clone3";
 }
 
 // "ns::Cache::get(std::string const&) const" -> "ns::Cache::get"
-std::string short_name(const std::string& f) {
+std::string short_name(std::string f) {
+  constexpr std::string_view anon = "(anonymous namespace)::";
+  for (std::size_t at; (at = f.find(anon)) != std::string::npos;) f.erase(at, anon.size());
   int angle = 0;
   for (std::size_t i = 0; i < f.size(); ++i) {
     if (f[i] == '<') ++angle;
     if (f[i] == '>') --angle;
-    if (f[i] == '(' && angle == 0 && i > 0 && !f.substr(i).starts_with("(anonymous namespace)"))
+    if (f[i] == '(' && angle == 0 && i > 0)
       return f.substr(0, i);
   }
   return f;
@@ -236,6 +252,8 @@ class Symbolizer {
     Frame fr;
     while (std::getline(in, fr.function) && std::getline(in, fr.where)) {
       if (auto sp = fr.where.find(' '); sp != std::string::npos) fr.where.resize(sp);
+      fr.system_header = fr.where.starts_with("/usr/include/") ||
+                         fr.where.find("/include/c++/") != std::string::npos;
       if (auto slash = fr.where.rfind('/'); slash != std::string::npos)
         fr.where = fr.where.substr(slash + 1);
       if (fr.where.starts_with("??")) fr.where.clear();
@@ -266,7 +284,7 @@ void name_locks(const Trace& trace, Program& program) {
       for (const Frame& f : sym.frames(pc)) {
         std::string candidate = "lock in " + short_name(f.function);
         if (!f.where.empty()) candidate += " (" + f.where + ")";
-        if (!is_wrapper(f.function)) {
+        if (!is_wrapper(f)) {
           name = std::move(candidate);
           break;
         }
@@ -296,9 +314,7 @@ void name_locks(const Trace& trace, Program& program) {
     std::uint64_t offset = 0;
     std::string group;
     if (auto v = sym.variable(l.address, offset)) {
-      if (constexpr std::string_view anon = "(anonymous namespace)::"; v->starts_with(anon))
-        v->erase(0, anon.size());
-      group = l.name = *v;
+      group = l.name = short_name(*v);
       if (offset != 0) l.name += "+" + std::to_string(offset);
     } else {
       group = l.name = name_site(l.top_site);

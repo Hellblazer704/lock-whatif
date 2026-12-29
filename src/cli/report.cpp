@@ -1,7 +1,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdio>
-#include <future>
+#include <cstdlib>
 #include <stdexcept>
 
 #include "../analyzer/html.h"
@@ -46,11 +46,29 @@ std::string clip(const std::string& s, std::size_t n) {
 void print_quality(const Program& p, double replay_ns, Metric metric) {
   const auto recorded =
       static_cast<double>(metric == Metric::kTotal ? p.recorded_ns : p.recorded_workers_ns);
-  const double off = recorded > 0 ? (replay_ns / recorded - 1) * 100 : 0;
-  std::printf("Replay without changes: %s, recorded: %s (%+.1f%%)\n", ms(replay_ns).c_str(),
-              ms(recorded).c_str(), off);
+  // The replay leaves out what recording itself cost, so compare it with the recorded time
+  // minus the recorder's share of the CPU time.
+  const auto hooks = static_cast<double>(p.hook_ns);
+  const double share = hooks > 0 ? hooks / (hooks + static_cast<double>(p.compute_ns)) : 0;
+  const double expected = recorded * (1 - share);
+  const double off = expected > 0 ? (replay_ns / expected - 1) * 100 : 0;
+  std::printf("Replay without changes: %s, recorded: %s (%+.1f%%)", ms(replay_ns).c_str(),
+              ms(expected).c_str(), off);
+  if (share > 0.01) std::printf(", after taking off %.0f%% recording overhead", share * 100);
+  std::printf("\n");
+  if (std::getenv("LOCK_WHATIF_DEBUG") != nullptr) {
+    const auto& v = p.costs.latency_ns;
+    std::printf("  costs: retry %llu empty wake %llu wake %llu latency p5 %llu p50 %llu p95 %llu (%zu samples)\n",
+                (unsigned long long)p.costs.retry_ns,
+                (unsigned long long)p.costs.empty_wake_ns, (unsigned long long)p.costs.wake_call_ns,
+                (unsigned long long)v[v.size() / 20], (unsigned long long)v[v.size() / 2],
+                (unsigned long long)v[v.size() * 19 / 20], v.size());
+  }
   if (off > 10 || off < -10)
     std::printf("  warning: the replay does not reproduce this run well; treat predictions as rough\n");
+  if (share > 0.05)
+    std::printf("  warning: this program locks so often that recording it changed its timing; its\n"
+                "  locks look more contended here than they are\n");
   const auto busy = static_cast<double>(p.compute_ns + p.unexplained_ns);
   if (busy > 0 && static_cast<double>(p.unexplained_ns) > 0.1 * busy)
     std::printf("  note: %s off the CPU has no recorded cause (sleep, I/O, atomics or futexes); it is\n"
@@ -93,22 +111,30 @@ int print_report(const Program& p, const ReportOptions& options) {
   struct Row {
     std::size_t rank;
     GroupStats s;
-    std::future<Prediction> half, split, gone;
+    std::size_t first_scenario;  // 0 = too little lock activity to matter
   };
   std::vector<Row> rows;
-  for (std::size_t i = 0; i < stats.size() && rows.size() < static_cast<std::size_t>(options.top); ++i) {
-    const std::uint32_t g = stats[i].group;
-    auto ask = [&](Change c) {
-      return std::async(std::launch::async,
-                        [&p, c, o = options.predict] { return predict(p, {c}, o); });
-    };
-    Row r{i + 1, stats[i], ask({Change::kShorten, g, 0.5, 0}), ask({Change::kSplit, g, 0, 8}),
-          ask({Change::kShorten, g, 1.0, 0})};
-    rows.push_back(std::move(r));
-    rows.back().half.wait();
-    rows.back().split.wait();
-    rows.back().gone.wait();
+  std::vector<std::vector<Change>> scenarios{{}};
+  for (std::size_t i = 0; i < stats.size() && i < static_cast<std::size_t>(options.top); ++i) {
+    const GroupStats& s = stats[i];
+    // Time spent holding or awaiting a lock bounds what fixing it can give back.
+    if (i > 0 && static_cast<double>(s.wait_ns + s.hold_ns) <
+                     0.002 * static_cast<double>(p.recorded_ns)) {
+      rows.push_back({i + 1, s, 0});
+      continue;
+    }
+    rows.push_back({i + 1, s, scenarios.size()});
+    scenarios.push_back({{Change::kShorten, s.group, 0.5, 0}});
+    scenarios.push_back({{Change::kSplit, s.group, 0, 8}});
+    scenarios.push_back({{Change::kShorten, s.group, 1.0, 0}});
   }
+  scenarios.erase(scenarios.begin());
+  for (Row& r : rows)
+    if (r.first_scenario > 0) --r.first_scenario;
+    else r.first_scenario = scenarios.size();
+  PredictOptions predict_options = options.predict;
+  predict_options.seeds = 3;
+  const std::vector<Prediction> predictions = predict_all(p, scenarios, predict_options);
 
   std::printf("%s: %zu threads, %d cores, %llu lock events\n", p.exe.c_str(), p.threads.size(),
               options.predict.cores > 0 ? options.predict.cores : p.cpus,
@@ -118,8 +144,15 @@ int print_report(const Program& p, const ReportOptions& options) {
   struct Best { double gain; std::string name; std::size_t rank; } best{0, "", 0};
   std::string why;
   for (Row& r : rows) {
-    const Prediction half = r.half.get(), split = r.split.get(), gone = r.gone.get();
-    if (half.ok) replay = half.baseline_ns;
+    Prediction half, split, gone;
+    if (r.first_scenario < scenarios.size()) {
+      half = predictions[r.first_scenario];
+      split = predictions[r.first_scenario + 1];
+      gone = predictions[r.first_scenario + 2];
+    } else {
+      half.ok = split.ok = gone.ok = true;
+    }
+    if (half.ok && half.baseline_ns > 0) replay = half.baseline_ns;
     auto cell = [&](const Prediction& x) {
       if (!x.ok) {
         if (why.empty()) why = x.problem;

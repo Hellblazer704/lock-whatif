@@ -45,4 +45,9 @@ struct PredictOptions {
 Prediction predict(const Program& program, const std::vector<Change>& changes,
                    const PredictOptions& options);
 
+// Several independent predictions; replays run in parallel and share the unchanged baseline.
+std::vector<Prediction> predict_all(const Program& program,
+                                    const std::vector<std::vector<Change>>& scenarios,
+                                    const PredictOptions& options);
+
 }  // namespace lockwhatif

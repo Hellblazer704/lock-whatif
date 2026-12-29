@@ -1,7 +1,9 @@
 #include "whatif.h"
 
 #include <algorithm>
+#include <atomic>
 #include <random>
+#include <thread>
 #include <unordered_map>
 
 namespace lockwhatif {
@@ -100,42 +102,81 @@ Program apply_change(const Program& program, const Change& change, std::uint64_t
 
 Prediction predict(const Program& program, const std::vector<Change>& changes,
                    const PredictOptions& options) {
-  Prediction out;
-  for (const Change& c : changes) {
-    if (out.problem = why_not(program, c); !out.problem.empty()) return out;
+  return predict_all(program, {changes}, options)[0];
+}
+
+std::vector<Prediction> predict_all(const Program& program,
+                                    const std::vector<std::vector<Change>>& scenarios,
+                                    const PredictOptions& options) {
+  const auto seeds = static_cast<std::size_t>(options.seeds);
+  std::vector<Prediction> out(scenarios.size());
+  // One row per scenario plus the baseline in row 0; one column per seed.
+  struct Run {
+    double ns = 0;
+    std::string stuck;
+  };
+  std::vector<std::vector<Run>> runs(scenarios.size() + 1, std::vector<Run>(seeds));
+  std::vector<std::pair<std::size_t, std::size_t>> jobs;
+  for (std::size_t s = 0; s < seeds; ++s) jobs.emplace_back(0, s);
+  for (std::size_t i = 0; i < scenarios.size(); ++i) {
+    for (const Change& c : scenarios[i])
+      if (out[i].problem.empty()) out[i].problem = why_not(program, c);
+    if (out[i].problem.empty())
+      for (std::size_t s = 0; s < seeds; ++s) jobs.emplace_back(i + 1, s);
   }
-  std::vector<double> before, after, ratio;
-  for (int s = 1; s <= options.seeds; ++s) {
-    SimOptions sim;
-    sim.cores = options.cores;
-    sim.seed = static_cast<std::uint64_t>(s);
-    const SimResult a = simulate(program, sim);
-    Program edited = program;
-    for (const Change& c : changes) edited = apply_change(edited, c, sim.seed);
-    const SimResult b = simulate(edited, sim);
-    for (const SimResult* r : {&a, &b}) {
-      if (!r->finished) {
-        out.problem = r->stuck;
-        return out;
+  std::atomic<std::size_t> next{0};
+  auto worker = [&] {
+    for (std::size_t j; (j = next.fetch_add(1)) < jobs.size();) {
+      const auto [row, s] = jobs[j];
+      SimOptions sim;
+      sim.cores = options.cores;
+      sim.seed = s + 1;
+      SimResult r;
+      if (row == 0) {
+        r = simulate(program, sim);
+      } else {
+        const auto& changes = scenarios[row - 1];
+        Program edited = apply_change(program, changes.at(0), sim.seed);
+        for (std::size_t c = 1; c < changes.size(); ++c)
+          edited = apply_change(edited, changes[c], sim.seed);
+        r = simulate(edited, sim);
+      }
+      runs[row][s] = {static_cast<double>(options.metric == Metric::kWorkers ? r.workers_ns
+                                                                             : r.total_ns),
+                      r.finished ? "" : r.stuck};
+    }
+  };
+  {
+    std::vector<std::jthread> pool;
+    const std::size_t n = std::min<std::size_t>(
+        {jobs.size(), std::max(1u, std::thread::hardware_concurrency()), 16});
+    for (std::size_t i = 1; i < n; ++i) pool.emplace_back(worker);
+    worker();
+  }
+
+  for (std::size_t i = 0; i < scenarios.size(); ++i) {
+    Prediction& p = out[i];
+    std::vector<double> before, after, ratio;
+    for (std::size_t s = 0; s < seeds && p.problem.empty(); ++s) {
+      const Run &a = runs[0][s], &b = runs[i + 1][s];
+      if (!a.stuck.empty() || !b.stuck.empty()) {
+        p.problem = a.stuck.empty() ? b.stuck : a.stuck;
+      } else if (a.ns <= 0 || b.ns <= 0) {
+        p.problem = "nothing to measure: the program started no threads";
+      } else {
+        before.push_back(a.ns);
+        after.push_back(b.ns);
+        ratio.push_back(a.ns / b.ns);
       }
     }
-    const bool workers = options.metric == Metric::kWorkers;
-    const auto x = static_cast<double>(workers ? a.workers_ns : a.total_ns);
-    const auto y = static_cast<double>(workers ? b.workers_ns : b.total_ns);
-    if (x <= 0 || y <= 0) {
-      out.problem = "nothing to measure: the program started no threads";
-      return out;
-    }
-    before.push_back(x);
-    after.push_back(y);
-    ratio.push_back(x / y);
+    if (!p.problem.empty()) continue;
+    p.ok = true;
+    p.baseline_ns = median(before);
+    p.changed_ns = median(after);
+    p.speedup = median(ratio);
+    p.low = *std::min_element(ratio.begin(), ratio.end());
+    p.high = *std::max_element(ratio.begin(), ratio.end());
   }
-  out.ok = true;
-  out.baseline_ns = median(before);
-  out.changed_ns = median(after);
-  out.speedup = median(ratio);
-  out.low = *std::min_element(ratio.begin(), ratio.end());
-  out.high = *std::max_element(ratio.begin(), ratio.end());
   return out;
 }
 

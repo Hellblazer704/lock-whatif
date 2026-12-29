@@ -40,7 +40,7 @@ constexpr std::size_t kBufferEvents = 1 << 16;
 // Start draining at 3/4 when no lock is held; drain unconditionally when full.
 constexpr std::size_t kSoftLimit = kBufferEvents - kBufferEvents / 4;
 constexpr std::uint64_t kCheckpointNs = 500'000;
-constexpr std::uint64_t kSlowReleaseNs = 700;  // a release this slow made a futex call
+constexpr std::uint64_t kSlowReleaseNs = 200;  // a release this slow made a futex call
 constexpr int kMaxFrames = 24;
 constexpr int kSiteSlots = 256;
 
@@ -402,7 +402,6 @@ inline void acquired(ThreadState* t, EventType type, void* obj, void* ra) {
   std::uint64_t ts = now();
   push(t, Event::make(type, ts, addr(obj), addr(ra)));
   ++t->held;
-  maybe_checkpoint(t, ts);
 }
 
 inline void about_to_block(ThreadState* t, EventType type, void* obj, void* ra) {
@@ -414,7 +413,6 @@ inline void about_to_block(ThreadState* t, EventType type, void* obj, void* ra) 
 template <typename Unlock>
 inline int release(ThreadState* t, void* obj, void* ra, Unlock unlock) {
   std::uint64_t ts = now();
-  maybe_checkpoint(t, ts);
   push(t, Event::make(EventType::kUnlock, ts, addr(obj), addr(ra)));
   int rc = unlock();
   std::uint64_t after = now();
@@ -422,6 +420,8 @@ inline int release(ThreadState* t, void* obj, void* ra, Unlock unlock) {
     push(t, Event::make(EventType::kUnlockEnd, after, addr(obj), 0));
   }
   if (t->held > 0) --t->held;
+  // A checkpoint costs two system calls, so take it outside the critical section.
+  if (t->held == 0) maybe_checkpoint(t, after);
   maybe_drain(t);
   return rc;
 }
@@ -621,7 +621,7 @@ EXPORT int pthread_mutex_trylock(pthread_mutex_t* m) {
   ThreadState* t = active();
   if (t != nullptr && rc == 0) {
     note_site(t, RA);
-    acquired(t, EventType::kLock, m, RA);
+    acquired(t, EventType::kTryLock, m, RA);
   }
   return rc;
 }
@@ -691,7 +691,7 @@ EXPORT int pthread_rwlock_tryrdlock(pthread_rwlock_t* l) {
   ENSURE_REAL();
   int rc = real.tryrd(l);
   ThreadState* t = active();
-  if (t != nullptr && rc == 0) acquired(t, EventType::kReadLock, l, RA);
+  if (t != nullptr && rc == 0) acquired(t, EventType::kTryReadLock, l, RA);
   return rc;
 }
 
@@ -699,7 +699,7 @@ EXPORT int pthread_rwlock_trywrlock(pthread_rwlock_t* l) {
   ENSURE_REAL();
   int rc = real.trywr(l);
   ThreadState* t = active();
-  if (t != nullptr && rc == 0) acquired(t, EventType::kLock, l, RA);
+  if (t != nullptr && rc == 0) acquired(t, EventType::kTryLock, l, RA);
   return rc;
 }
 

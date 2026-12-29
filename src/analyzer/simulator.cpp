@@ -24,10 +24,19 @@ struct Thread {
   std::uint64_t wait_since = 0;
   std::uint64_t slice_left = 0;
   std::uint32_t lock = 0;         // the lock it is trying to get
+  std::uint32_t held = 0;         // locks held now
+  std::vector<std::uint32_t> pretended;  // see kLock with a try flag
   bool shared = false;
+  bool about_to_sleep = false;
 };
 
+// Follows glibc's default mutex, whose futex word is 0 (free), 1 (locked) or 2 (locked, maybe
+// waiters). A thread that gets the lock without blocking writes 1, even when others sleep on
+// it, because the thread woken by the last release is still on its way and will write 2 again.
+// Its release then wakes nobody. Leaving this out makes heavily contended locks look up to
+// twice as fast as they are.
 struct Lock {
+  bool maybe_waiters = false;
   std::int32_t writer = -1;
   std::uint32_t depth = 0;        // recursion of the writer
   std::uint32_t readers = 0;
@@ -59,8 +68,12 @@ class Simulation {
   Simulation(const Program& p, const SimOptions& o)
       : prog_(p), opt_(o), rng_(o.seed), threads_(p.threads.size()), locks_(p.locks.size()),
         signals_(p.signals + 1), barriers_(p.barrier_sizes.size()), joiners_(p.threads.size()),
-        slice_len_(p.threads.size(), 0), idle_(o.cores > 0 ? o.cores : p.cpus) {
+        slice_len_(p.threads.size(), 0),
+        shared_lock_(p.locks.size(), false), idle_(o.cores > 0 ? o.cores : p.cpus) {
     result_.lock_wait_ns.assign(p.locks.size(), 0);
+    for (const auto& ops : p.threads)
+      for (const Op& op : ops)
+        if (op.kind == OpKind::kReadLock) shared_lock_[op.id] = true;
   }
 
   SimResult run() {
@@ -121,8 +134,20 @@ class Simulation {
     if (opt_.timeline && now_ > from) result_.spans.push_back({t, k, lock, from, now_});
   }
 
-  bool try_acquire(std::uint32_t ti, std::uint32_t id, bool shared) {
+  bool can_acquire(std::uint32_t ti, std::uint32_t id, bool shared) const {
+    const Lock& l = locks_[id];
+    if (l.writer >= 0) return !shared && l.writer == static_cast<std::int32_t>(ti);
+    return shared || l.readers == 0;
+  }
+
+  // `slow` means the thread came through the blocking path.
+  bool try_acquire(std::uint32_t ti, std::uint32_t id, bool shared, bool slow) {
     Lock& l = locks_[id];
+    if (l.writer >= 0 || l.readers > 0) {
+      if (l.writer != static_cast<std::int32_t>(ti)) l.maybe_waiters = true;
+    } else {
+      l.maybe_waiters = slow;
+    }
     if (shared) {
       if (l.writer >= 0) return false;
       ++l.readers;
@@ -148,7 +173,8 @@ class Simulation {
     } else if (l.readers > 0 && --l.readers > 0) {
       return 0;
     }
-    if (l.waiting.empty()) return 0;
+    if (!l.maybe_waiters && !shared_lock_[id]) return 0;
+    if (l.waiting.empty()) return l.maybe_waiters ? prog_.costs.empty_wake_ns : 0;
     const bool readers = threads_[l.waiting.front()].shared;
     std::uint64_t cost = 0;
     for (auto it = l.waiting.begin(); it != l.waiting.end();) {
@@ -169,6 +195,8 @@ class Simulation {
     result_.lock_wait_ns[t.lock] += now_ - t.wait_since;
     span(ti, Span::kWaitLock, t.lock, t.wait_since);
     t.phase = Phase::kNextOp;
+    ++t.held;
+    t.about_to_sleep = false;
     ++t.pc;
   }
 
@@ -183,10 +211,28 @@ class Simulation {
         return;
       }
       if (t.phase == Phase::kRetryLock) {
-        if (try_acquire(ti, t.lock, t.shared)) {
-          got_lock(ti);
+        // Mirrors __lll_lock_wait: swap in a 2; if the lock was busy, ask the kernel to sleep
+        // for as long as the word still is 2. By the time the kernel looks, the lock may have
+        // been released, or released and taken by a thread that wrote 1. Then the call returns
+        // at once and the loop starts over.
+        if (t.about_to_sleep) {
+          const Lock& l = locks_[t.lock];
+          const bool still_two = (l.writer >= 0 || l.readers > 0) && l.maybe_waiters;
+          if (!still_two) {
+            t.about_to_sleep = false;
+            t.cpu_left = prog_.costs.retry_ns / 2;
+            continue;
+          }
+        } else {
+          if (try_acquire(ti, t.lock, t.shared, true)) {
+            got_lock(ti);
+          } else {
+            t.about_to_sleep = true;
+            t.cpu_left = prog_.costs.retry_ns / 2;
+          }
           continue;
         }
+        t.about_to_sleep = false;
         locks_[t.lock].waiting.push_back(ti);
         block(ti);
         return;
@@ -194,11 +240,12 @@ class Simulation {
       if (t.phase == Phase::kReacquire) {
         t.wait_since = now_;
         t.shared = false;
-        if (try_acquire(ti, t.lock, false)) {
+        if (try_acquire(ti, t.lock, false, true)) {
           got_lock(ti);
         } else {
           t.phase = Phase::kRetryLock;
-          t.cpu_left = prog_.costs.retry_ns;
+          t.about_to_sleep = true;
+          t.cpu_left = prog_.costs.retry_ns / 2;
         }
         continue;
       }
@@ -222,16 +269,31 @@ class Simulation {
           t.lock = op.id;
           t.shared = op.kind == OpKind::kReadLock;
           t.wait_since = now_;
-          if (try_acquire(ti, op.id, t.shared)) {
+          if (op.arg == kAcquiredByTry && t.held > 0 && !can_acquire(ti, op.id, t.shared)) {
+            // std::lock and similar code back off when a second lock is busy and start again in
+            // another order, so the recorded order is not one that could be waited for without
+            // risking a deadlock. Go on as if the lock had been free.
+            t.pretended.push_back(op.id);
+            ++t.pc;
+            break;
+          }
+          if (try_acquire(ti, op.id, t.shared, false)) {
             got_lock(ti);
           } else {
             t.phase = Phase::kRetryLock;
-            t.cpu_left = prog_.costs.retry_ns;
+            t.about_to_sleep = true;
+            t.cpu_left = prog_.costs.retry_ns / 2;
           }
           break;
         case OpKind::kUnlock:
-          t.cpu_left = release(op.id);
           ++t.pc;
+          if (auto it = std::find(t.pretended.begin(), t.pretended.end(), op.id);
+              it != t.pretended.end()) {
+            t.pretended.erase(it);
+            break;
+          }
+          if (t.held > 0) --t.held;
+          t.cpu_left = release(op.id);
           break;
         case OpKind::kWait: {
           // If the signal has already happened, the condition this thread waited for already
@@ -241,6 +303,7 @@ class Simulation {
             break;
           }
           release(op.id);
+          if (t.held > 0) --t.held;
           t.lock = op.id;
           t.phase = Phase::kReacquire;
           block(ti);
@@ -321,6 +384,7 @@ class Simulation {
   std::vector<Barrier> barriers_;
   std::vector<std::vector<std::uint32_t>> joiners_;
   std::vector<std::uint64_t> slice_len_;
+  std::vector<bool> shared_lock_;   // reader-writer locks: a release always wakes sleepers
   std::deque<std::uint32_t> ready_;
   std::priority_queue<Happening, std::vector<Happening>, std::greater<>> events_;
   std::uint64_t now_ = 0;

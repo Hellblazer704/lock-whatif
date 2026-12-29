@@ -69,6 +69,10 @@ void write_costs(const fs::path& dir) {
   for (int i = 0; i < 2000; ++i) futex(&word, FUTEX_WAIT, 1);  // value differs: returns at once
   const std::uint64_t retry = (mono_ns() - begin) / 2000;
 
+  begin = mono_ns();
+  for (int i = 0; i < 2000; ++i) futex(&word, FUTEX_WAKE, 1);
+  const std::uint64_t empty_wake = (mono_ns() - begin) / 2000;
+
   constexpr int kRounds = 300;
   std::atomic<std::uint64_t> woken_at{0};
   std::atomic<std::uint32_t> ack{0};
@@ -95,21 +99,19 @@ void write_costs(const fs::path& dir) {
   std::sort(latency.begin(), latency.end());
   std::sort(call.begin(), call.end());
   std::ofstream out(dir / "costs");
-  out << "retry_ns " << retry << "\nwake_call_ns " << call[call.size() / 2] << "\nlatency_ns";
+  out << "retry_ns " << retry << "\nempty_wake_ns " << empty_wake
+      << "\nwake_call_ns " << call[call.size() / 2] << "\nlatency_ns";
   for (std::uint64_t v : latency) out << ' ' << v;
   out << '\n';
 }
 
-void read_costs(const fs::path& dir, Program& p) {
+WakeCosts read_costs(const fs::path& dir) {
   std::ifstream in(dir / "costs");
   std::string key;
-  std::uint64_t retry = 0, wake = 0;
-  if (!(in >> key >> retry >> key >> wake >> key)) return;
-  p.costs.retry_ns = retry;
-  if (p.costs.latency_ns.empty()) {
-    p.costs.wake_call_ns = wake;
-    for (std::uint64_t v; in >> v;) p.costs.latency_ns.push_back(v);
-  }
+  WakeCosts c;
+  if (!(in >> key >> c.retry_ns >> key >> c.empty_wake_ns >> key >> c.wake_call_ns >> key)) return {};
+  for (std::uint64_t v; in >> v;) c.latency_ns.push_back(v);
+  return c;
 }
 
 fs::path find_shim() {
@@ -160,8 +162,7 @@ int record(const fs::path& dir, const std::vector<std::string>& command, bool qu
 
 Program load(const fs::path& dir, int pid) {
   const Trace trace = read_trace(dir, pid);
-  Program p = build_program(trace);
-  read_costs(dir, p);
+  Program p = build_program(trace, read_costs(dir));
   name_locks(trace, p);
   if (trace.other_processes > 0)
     std::fprintf(stderr, "note: %zu other process(es) were recorded too; showing pid %d (%s)\n",
