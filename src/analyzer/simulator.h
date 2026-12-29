@@ -16,7 +16,7 @@ struct SimOptions {
 };
 
 struct Span {
-  enum Kind : std::uint8_t { kRun, kHold, kWaitLock, kWaitOther };
+  enum Kind : std::uint8_t { kHold, kWaitLock, kOffCpu };  // anything else: running
   std::uint32_t thread;
   Kind kind;
   std::uint32_t lock;

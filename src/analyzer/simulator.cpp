@@ -25,6 +25,9 @@ struct Thread {
   std::uint64_t slice_left = 0;
   std::uint32_t lock = 0;         // the lock it is trying to get
   std::uint32_t held = 0;         // locks held now
+  std::uint64_t held_since = 0;   // for the timeline: when `held` left 0
+  std::uint32_t held_first = 0;   // and by taking which lock
+  std::uint64_t off_since = 0;
   std::vector<std::uint32_t> pretended;  // see kLock with a try flag
   bool shared = false;
   bool about_to_sleep = false;
@@ -108,7 +111,10 @@ class Simulation {
     events_.push({time, order_++, t, runnable});
   }
   void make_ready(std::uint32_t t) {
-    threads_[t].blocked = false;
+    Thread& th = threads_[t];
+    if (th.phase == Phase::kNextOp || th.phase == Phase::kReacquire)
+      span(t, Span::kOffCpu, 0, th.off_since);
+    th.blocked = false;
     ready_.push_back(t);
   }
   void dispatch() {
@@ -128,6 +134,7 @@ class Simulation {
   }
   void block(std::uint32_t t) {
     threads_[t].blocked = true;
+    threads_[t].off_since = now_;
     ++idle_;
   }
   void span(std::uint32_t t, Span::Kind k, std::uint32_t lock, std::uint64_t from) {
@@ -190,12 +197,20 @@ class Simulation {
     return cost;
   }
 
+  void drop_held(std::uint32_t ti) {
+    Thread& t = threads_[ti];
+    if (t.held > 0 && --t.held == 0) span(ti, Span::kHold, t.held_first, t.held_since);
+  }
+
   void got_lock(std::uint32_t ti) {
     Thread& t = threads_[ti];
     result_.lock_wait_ns[t.lock] += now_ - t.wait_since;
     span(ti, Span::kWaitLock, t.lock, t.wait_since);
     t.phase = Phase::kNextOp;
-    ++t.held;
+    if (t.held++ == 0) {
+      t.held_since = now_;
+      t.held_first = t.lock;
+    }
     t.about_to_sleep = false;
     ++t.pc;
   }
@@ -292,7 +307,7 @@ class Simulation {
             t.pretended.erase(it);
             break;
           }
-          if (t.held > 0) --t.held;
+          drop_held(ti);
           t.cpu_left = release(op.id);
           break;
         case OpKind::kWait: {
@@ -303,7 +318,7 @@ class Simulation {
             break;
           }
           release(op.id);
-          if (t.held > 0) --t.held;
+          drop_held(ti);
           t.lock = op.id;
           t.phase = Phase::kReacquire;
           block(ti);
@@ -362,6 +377,11 @@ class Simulation {
   }
 
   void finish() {
+    if (opt_.timeline) {
+      now_ = result_.total_ns;
+      for (std::uint32_t i = 0; i < threads_.size(); ++i)
+        if (threads_[i].done) span(i, Span::kOffCpu, 0, threads_[i].off_since);
+    }
     std::size_t stuck = 0;
     std::string where;
     for (std::uint32_t i = 0; i < threads_.size(); ++i) {

@@ -78,6 +78,18 @@ void print_quality(const Program& p, double replay_ns, Metric metric) {
                 static_cast<unsigned long long>(p.dropped));
 }
 
+// Recording adds a few tens of ns to each critical section. For sections this short that alone
+// changes how often threads collide, and the replay inherits the change.
+bool very_short(const GroupStats& s) {
+  return s.contended * 50 >= s.acquisitions && s.acquisitions > 0 && s.hold_ns / s.acquisitions < 1000;
+}
+
+void warn_if_short(const std::string& which) {
+  if (which.empty()) return;
+  std::printf("  warning: held for under 1 us on average: %s. Recording and cache effects distort\n"
+              "  locks this short, so expect larger errors for them\n", which.c_str());
+}
+
 }  // namespace
 
 std::uint32_t find_group(const Program& p, const std::string& text) {
@@ -124,9 +136,9 @@ int print_report(const Program& p, const ReportOptions& options) {
       continue;
     }
     rows.push_back({i + 1, s, scenarios.size()});
-    scenarios.push_back({{Change::kShorten, s.group, 0.5, 0}});
+    scenarios.push_back({{Change::kMoveOut, s.group, 0.5, 0}});
     scenarios.push_back({{Change::kSplit, s.group, 0, 8}});
-    scenarios.push_back({{Change::kShorten, s.group, 1.0, 0}});
+    scenarios.push_back({{Change::kMoveOut, s.group, 1.0, 0}});
   }
   scenarios.erase(scenarios.begin());
   for (Row& r : rows)
@@ -141,7 +153,7 @@ int print_report(const Program& p, const ReportOptions& options) {
               static_cast<unsigned long long>(p.events));
   double replay = 0;
   std::vector<std::string> lines;
-  struct Best { double gain; std::string name; std::size_t rank; } best{0, "", 0};
+  struct Best { double gain; std::string name; std::size_t rank; std::uint32_t group; } best{0, "", 0, 0};
   std::string why;
   for (Row& r : rows) {
     Prediction half, split, gone;
@@ -164,7 +176,7 @@ int print_report(const Program& p, const ReportOptions& options) {
     };
     std::string name = p.groups[r.s.group];
     if (r.s.locks > 1) name += " [" + std::to_string(r.s.locks) + " locks]";
-    if (half.ok && half.speedup > best.gain) best = {half.speedup, name, r.rank};
+    if (half.ok && half.speedup > best.gain) best = {half.speedup, name, r.rank, r.s.group};
     char line[512];
     std::snprintf(line, sizeof line, "%3zu  %-44s %10s %6.1f%%  %8s %8s %8s", r.rank,
                   clip(name, 44).c_str(), ms(static_cast<double>(r.s.wait_ns)).c_str(),
@@ -175,18 +187,22 @@ int print_report(const Program& p, const ReportOptions& options) {
     lines.emplace_back(line);
   }
   print_quality(p, replay, options.predict.metric);
+  std::string short_ones;
+  for (const Row& r : rows)
+    if (very_short(r.s)) short_ones += (short_ones.empty() ? "#" : ", #") + std::to_string(r.rank);
+  warn_if_short(short_ones);
   std::printf("\n%50s %10s %7s  %s\n", "", "", "", "predicted program speedup if");
-  std::printf("%3s  %-44s %10s %7s  %8s %8s %8s\n", "#", "lock", "waited", "busy", "held 1/2",
-              "split 8", "held 0");
+  std::printf("%3s  %-44s %10s %7s  %8s %8s %8s\n", "#", "lock", "waited", "busy", "1/2 out",
+              "split 8", "all out");
   for (const auto& l : lines) std::printf("%s\n", l.c_str());
   if (!why.empty()) std::printf("\n-: not predicted. First reason: %s\n", why.c_str());
   if (best.gain >= 1.02)
-    std::printf("\nHalving the hold time of #%zu (%s) helps most%s.\n", best.rank, best.name.c_str(),
+    std::printf("\nMoving work out of #%zu (%s) helps most%s.\n", best.rank, best.name.c_str(),
                 best.rank == 1 ? "" : ", although threads wait longer for #1");
   else
-    std::printf("\nNo single lock limits this program: halving any hold time gains under 2%%.\n");
+    std::printf("\nNo single lock limits this program: moving half the work out of any of them gains under 2%%.\n");
   if (!options.html.empty()) {
-    write_html(p, options.html, options.predict.cores);
+    write_html(p, best.group, options.html, options.predict.cores);
     std::printf("Timeline written to %s\n", options.html.string().c_str());
   }
   return 0;
@@ -210,6 +226,9 @@ int print_prediction(const Program& p, const std::vector<Change>& changes,
   std::printf("Predicted speedup: %.2fx (%.2f to %.2f over %d replays), %s -> %s\n", r.speedup, r.low,
               r.high, options.seeds, ms(r.baseline_ns).c_str(), ms(r.changed_ns).c_str());
   print_quality(p, r.baseline_ns, options.metric);
+  for (const GroupStats& s : group_stats(p))
+    for (const Change& c : changes)
+      if (c.group == s.group && very_short(s)) warn_if_short("\"" + p.groups[s.group] + "\"");
   return 0;
 }
 

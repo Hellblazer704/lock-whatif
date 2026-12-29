@@ -82,6 +82,7 @@ struct ThreadState {
   std::uint64_t written;
   std::uint64_t sites[kSiteSlots];
   std::atomic<bool> finished;
+  std::atomic<bool> draining;
   ThreadState* next;
 };
 
@@ -183,9 +184,17 @@ inline void maybe_drain(ThreadState* t) {
   std::size_t n = t->count.load(std::memory_order_relaxed);
   if (LIKELY(n < kSoftLimit)) return;
   if (t->held > 0 && n < kBufferEvents - 16) return;
+  // The buffer must not be recycled while finish_process() writes it out. Either this thread
+  // sees that recording has stopped, or finish_process() sees the flag and waits.
+  t->draining.store(true);
+  if (!recording.load()) {
+    t->draining.store(false);
+    return;
+  }
   int saved = errno;
   std::uint64_t begin = now();
   drain(t);
+  t->draining.store(false);
   push(t, Event::make(EventType::kFlushBegin, begin, 0, 0));
   push(t, Event::make(EventType::kFlushEnd, now(), 0, 0));
   errno = saved;
@@ -349,7 +358,7 @@ void write_meta() {
 }
 
 void finish_process() {
-  if (!recording.exchange(false, std::memory_order_acq_rel)) return;
+  if (!recording.exchange(false)) return;
   int saved = errno;
   std::uint64_t ts = now();
   ThreadState* me = self;
@@ -361,6 +370,7 @@ void finish_process() {
   // past its check; that hook can at most append beyond the count read here.
   for (ThreadState* t = all_threads.load(std::memory_order_acquire); t != nullptr; t = t->next) {
     if (t->finished.load(std::memory_order_acquire)) continue;
+    for (int i = 0; i < 1000 && t->draining.load(); ++i) usleep(100);
     std::size_t n = t->count.load(std::memory_order_acquire);
     if (t->events_fd >= 0 && n > 0 && !write_all(t->events_fd, t->buffer, n * sizeof(Event))) {
       t->dropped += n;

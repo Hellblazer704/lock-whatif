@@ -176,23 +176,24 @@ void phases(bool after) {
   sink += total;
 }
 
-// 6. The lock everybody waits for is not the one that matters: background threads queue up on
-//    `stats_lock`, while the main pipeline is held back by `index_lock`. The fix shortens
-//    `index_lock`. Built to have this shape; it shows the mechanism, not how common it is.
+// 6. The lock everybody waits for is not the one that matters: four background threads queue up
+//    on `stats_lock`, but the program ends when two others are done, and those are held back by
+//    `index_lock`. The fix does most of the indexing after unlocking. Built to have this shape;
+//    it shows the mechanism, not how common it is.
 std::mutex stats_lock, index_lock;
 void decoy(bool after) {
-  parallel(4, [&](int id) {
+  parallel(6, [&](int id) {
     std::uint64_t sum = static_cast<std::uint64_t>(id);
     if (id < 2) {
-      for (int i = 0; i < 9000; ++i) {
+      for (int i = 0; i < 6000; ++i) {
         {
           std::lock_guard g(index_lock);
-          sum += spin(sum, (after ? 5 : 25) * kUs);
+          sum += spin(sum, (after ? 4 : 40) * kUs);
         }
-        sum += spin(sum, 25 * kUs);
+        sum += spin(sum, (after ? 46 : 10) * kUs);
       }
     } else {
-      for (int i = 0; i < 1500; ++i) {
+      for (int i = 0; i < 600; ++i) {
         std::lock_guard g(stats_lock);
         sum += spin(sum, 100 * kUs);
       }

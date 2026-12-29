@@ -33,7 +33,7 @@ const std::vector<Case>& cases() {
       {"queue", "queue_lock", {Change::kMoveOut, 0, 0.97, 0}, "parse outside the lock"},
       {"bank", "account_locks", {Change::kSplit, 0, 0, 32}, "lock per account"},
       {"phases", "reduce_lock", {Change::kShorten, 0, 0.8, 0}, "80% less work held"},
-      {"decoy", "index_lock", {Change::kShorten, 0, 0.8, 0}, "80% less work held"},
+      {"decoy", "index_lock", {Change::kMoveOut, 0, 0.9, 0}, "index outside the lock"},
       {"stripes", "stripes", {Change::kSplit, 0, 0, 8}, "split 8 ways"},
       {"blocking", "flush_lock", {Change::kMoveOut, 0, 0.98, 0}, "block outside the lock"},
   };
