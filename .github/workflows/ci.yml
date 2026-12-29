@@ -35,23 +35,49 @@ jobs:
         name: Predictions on this runner (informational)
         run: build/bin/lock-whatif validate --runs 3
   package:
-    needs: test
-    if: startsWith(github.ref, 'refs/tags/v')
+    # The oldest supported runner, so that the binaries work with older glibc versions too.
     runs-on: ubuntu-22.04
-    permissions:
-      contents: write
+    env:
+      CXX: g++-12
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          sudo apt-get update && sudo apt-get install -y ninja-build g++-12
-          name=lock-whatif-${GITHUB_REF_NAME#v}-linux-x86_64
-          cmake -S . -B build -G Ninja -DBUILD_TESTING=OFF -DCMAKE_CXX_COMPILER=g++-12 \
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build g++-12
+      - name: Build and pack
+        run: |
+          version=$(sed -n 's/^project(lock-whatif VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "tag $GITHUB_REF_NAME does not match version $version"; exit 1
+          fi
+          name=lock-whatif-$version-linux-x86_64
+          cmake -S . -B build -G Ninja -DBUILD_TESTING=OFF \
             "-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc" -DCMAKE_INSTALL_PREFIX=/
           cmake --build build
           DESTDIR=$PWD/$name cmake --install build --strip
           cp LICENSE README.md "$name"
-          tar czf "$name.tar.gz" "$name"
-          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
-          gh release create "$GITHUB_REF_NAME" "$name.tar.gz" "$name.tar.gz.sha256" --generate-notes
+          mkdir dist
+          tar czf "dist/$name.tar.gz" "$name"
+          (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+      - name: Try the package
+        run: |
+          mkdir try && tar xzf dist/*.tar.gz -C try --strip-components=1
+          try/bin/lock-whatif record -o trace -- try/bin/lwi-workloads decoy before
+          try/bin/lock-whatif report trace | tee report.txt
+          grep -q 'Moving work out of .*index_lock.* helps most' report.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: dist/
+  release:
+    needs: [test, package]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+          path: dist
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

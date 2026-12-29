@@ -1,5 +1,7 @@
 # lock-whatif
 
+[![CI](https://github.com/Hellblazer704/lock-whatif/actions/workflows/ci.yml/badge.svg)](https://github.com/Hellblazer704/lock-whatif/actions/workflows/ci.yml)
+
 **How much faster would the whole program get if this one lock were fixed?**
 
 `lock-whatif` records the locking of an unmodified Linux program, then replays the recording with
@@ -141,6 +143,11 @@ Small programs: mean error 8.4%, worst 34.7%. LevelDB: mean 9.9%, worst 23.3%.
 The eight small programs were used while the model was being developed, so they say little about
 new programs. The 4-thread LevelDB case was also looked at then, the other two were not. Between runs
 on this machine a single error moves by several points.
+
+**Another machine.** The same eight programs on a GitHub Actions runner (4 cores of an AMD EPYC 7763, 3
+runs) gave a mean error of 6.7% and a worst of 23.4%, this time for `queue`. The table is in
+[docs/results/validation-github-runner.txt](docs/results/validation-github-runner.txt). Every CI run
+prints a new one.
 
 **Programs the model had never seen.** After the model was finished, 30 programs were generated from
 seeds 1 to 30, with random numbers of threads and locks, hold times and gaps, and a random fix. All 30
