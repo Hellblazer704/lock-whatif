@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
 - `predict` also prints the estimate that needs no simulation.
 - The end-to-end test no longer fails on machines where the fix brings 2x or more.
