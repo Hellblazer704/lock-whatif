@@ -1,0 +1,14 @@
+Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores, 7 runs each
+
+program   change                      before predicted  measured   error   record
+cache     split 16 ways               766 ms     5.10x     4.65x   +9.5%    -1.7%
+logger    format outside the lock     709 ms     4.89x     5.08x   -3.7%    -2.0%
+queue     parse outside the lock      777 ms     3.51x     3.62x   -3.0%    +3.0%
+bank      lock per account            620 ms     5.28x     4.70x  +12.3%    +5.6%
+phases    80% less work held          499 ms     1.43x     1.39x   +2.9%    +5.8%
+decoy     index outside the lock      705 ms     1.95x     1.94x   +0.6%    +0.7%
+stripes   split 8 ways                389 ms     1.53x     1.13x  +34.7%   +54.4%
+blocking  block outside the lock      828 ms     2.07x     2.08x   -0.5%    +1.2%
+
+mean error 8.4%, worst +34.7% (stripes)
+error: predicted against measured speedup. record: slowdown while recording.

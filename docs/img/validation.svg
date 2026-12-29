@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 486" font-family="system-ui,sans-serif" font-size="13">
+<rect width="860" height="486" fill="#ffffff"/>
+<text x="16" y="26" font-size="16" font-weight="600" fill="#191919">Predicted and measured speedup from fixing one lock</text>
+<circle cx="22" cy="48" r="5" fill="#257de0"/><text x="33" y="52" fill="#666">predicted from a recording of the slow version</text>
+<circle cx="346" cy="48" r="5" fill="#f47230"/><text x="357" y="52" fill="#666">measured after making the change</text>
+<line x1="300.0" x2="300.0" y1="70" y2="458" stroke="#e4e4e4"/>
+<text x="300.0" y="476" text-anchor="middle" fill="#666">1x</text>
+<line x1="404.0" x2="404.0" y1="70" y2="458" stroke="#e4e4e4"/>
+<text x="404.0" y="476" text-anchor="middle" fill="#666">2x</text>
+<line x1="508.0" x2="508.0" y1="70" y2="458" stroke="#e4e4e4"/>
+<text x="508.0" y="476" text-anchor="middle" fill="#666">3x</text>
+<line x1="612.0" x2="612.0" y1="70" y2="458" stroke="#e4e4e4"/>
+<text x="612.0" y="476" text-anchor="middle" fill="#666">4x</text>
+<line x1="716.0" x2="716.0" y1="70" y2="458" stroke="#e4e4e4"/>
+<text x="716.0" y="476" text-anchor="middle" fill="#666">5x</text>
+<line x1="820.0" x2="820.0" y1="70" y2="458" stroke="#e4e4e4"/>
+<text x="820.0" y="476" text-anchor="middle" fill="#666">6x</text>
+<text x="16" y="92" fill="#191919">cache<tspan fill="#666">  split 16 ways</tspan></text>
+<line x1="725.9" x2="679.8" y1="88" y2="88" stroke="#c9c9c9" stroke-width="2"/>
+<circle cx="679.8" cy="88" r="6" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="725.9" cy="88" r="6" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<text x="737.9" y="92" fill="#666">+10%</text>
+<text x="16" y="126" fill="#191919">logger<tspan fill="#666">  format outside the lock</tspan></text>
+<line x1="704.9" x2="724.5" y1="122" y2="122" stroke="#c9c9c9" stroke-width="2"/>
+<circle cx="724.5" cy="122" r="6" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="704.9" cy="122" r="6" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<text x="736.5" y="126" fill="#666">-4%</text>
+<text x="16" y="160" fill="#191919">queue<tspan fill="#666">  parse outside the lock</tspan></text>
+<line x1="560.8" x2="572.1" y1="156" y2="156" stroke="#c9c9c9" stroke-width="2"/>
+<circle cx="572.1" cy="156" r="6" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="560.8" cy="156" r="6" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<text x="584.1" y="160" fill="#666">-3%</text>
+<text x="16" y="194" fill="#191919">bank<tspan fill="#666">  lock per account</tspan></text>
+<line x1="744.7" x2="684.8" y1="190" y2="190" stroke="#c9c9c9" stroke-width="2"/>
+<circle cx="684.8" cy="190" r="6" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="744.7" cy="190" r="6" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<text x="756.7" y="194" fill="#666">+12%</text>
+<text x="16" y="228" fill="#191919">phases<tspan fill="#666">  80% less work held</tspan></text>
+<line x1="345.1" x2="340.9" y1="224" y2="224" stroke="#c9c9c9" stroke-width="2"/>
+<circle cx="340.9" cy="224" r="6" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="345.1" cy="224" r="6" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<text x="357.1" y="228" fill="#666">+3%</text>
+<text x="16" y="262" fill="#191919">decoy<tspan fill="#666">  index outside the lock</tspan></text>
+<line x1="399.3" x2="398.1" y1="258" y2="258" stroke="#c9c9c9" stroke-width="2"/>
+<circle cx="398.1" cy="258" r="6" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="399.3" cy="258" r="6" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<text x="411.3" y="262" fill="#666">+1%</text>
+<text x="16" y="296" fill="#191919">stripes<tspan fill="#666">  split 8 ways</tspan></text>
+<line x1="354.7" x2="313.8" y1="292" y2="292" stroke="#c9c9c9" stroke-width="2"/>
+<circle cx="313.8" cy="292" r="6" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="354.7" cy="292" r="6" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<text x="366.7" y="296" fill="#666">+35%</text>
+<text x="16" y="330" fill="#191919">blocking<tspan fill="#666">  block outside the lock</tspan></text>
+<line x1="411.5" x2="412.6" y1="326" y2="326" stroke="#c9c9c9" stroke-width="2"/>
+<circle cx="412.6" cy="326" r="6" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="411.5" cy="326" r="6" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<text x="424.6" y="330" fill="#666">-1%</text>
+<text x="16" y="364" fill="#191919">LevelDB, 2 threads<tspan fill="#666">  16 cache shards</tspan></text>
+<line x1="334.3" x2="375.9" y1="360" y2="360" stroke="#c9c9c9" stroke-width="2"/>
+<circle cx="375.9" cy="360" r="6" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="334.3" cy="360" r="6" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<text x="387.9" y="364" fill="#666">-23%</text>
+<text x="16" y="398" fill="#191919">LevelDB, 4 threads<tspan fill="#666">  16 cache shards</tspan></text>
+<line x1="365.5" x2="355.1" y1="394" y2="394" stroke="#c9c9c9" stroke-width="2"/>
+<circle cx="355.1" cy="394" r="6" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="365.5" cy="394" r="6" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<text x="377.5" y="398" fill="#666">+6%</text>
+<text x="16" y="432" fill="#191919">LevelDB, 8 threads<tspan fill="#666">  16 cache shards</tspan></text>
+<line x1="357.2" x2="357.2" y1="428" y2="428" stroke="#c9c9c9" stroke-width="2"/>
+<circle cx="357.2" cy="428" r="6" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="357.2" cy="428" r="6" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<text x="369.2" y="432" fill="#666">+0%</text>
+</svg>

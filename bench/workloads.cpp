@@ -193,7 +193,7 @@ void decoy(bool after) {
         sum += spin(sum, (after ? 46 : 10) * kUs);
       }
     } else {
-      for (int i = 0; i < 600; ++i) {
+      for (int i = 0; i < 720; ++i) {
         std::lock_guard g(stats_lock);
         sum += spin(sum, 100 * kUs);
       }

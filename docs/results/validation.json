@@ -1,0 +1,17 @@
+{
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "cores": 4,
+  "runs": 7,
+  "results": [
+    {"program": "cache", "change": "split 16 ways", "before_ms": 766.11, "before_min_ms": 743.21, "before_max_ms": 780.64, "after_ms": 164.69, "after_min_ms": 159.74, "after_max_ms": 177.42, "replay_ms": 835.83, "recorded_ms": 752.76, "predicted": 5.0954, "measured": 4.6520, "error_pct": 9.53},
+    {"program": "logger", "change": "format outside the lock", "before_ms": 709.20, "before_min_ms": 664.04, "before_max_ms": 724.79, "after_ms": 139.55, "after_min_ms": 137.92, "after_max_ms": 146.11, "replay_ms": 685.24, "recorded_ms": 695.19, "predicted": 4.8937, "measured": 5.0819, "error_pct": -3.70},
+    {"program": "queue", "change": "parse outside the lock", "before_ms": 776.53, "before_min_ms": 724.29, "before_max_ms": 812.48, "after_ms": 214.71, "after_min_ms": 201.69, "after_max_ms": 219.64, "replay_ms": 715.37, "recorded_ms": 800.19, "predicted": 3.5077, "measured": 3.6166, "error_pct": -3.01},
+    {"program": "bank", "change": "lock per account", "before_ms": 619.66, "before_min_ms": 582.22, "before_max_ms": 695.13, "after_ms": 131.85, "after_min_ms": 129.35, "after_max_ms": 134.48, "replay_ms": 617.24, "recorded_ms": 654.67, "predicted": 5.2757, "measured": 4.6998, "error_pct": 12.25},
+    {"program": "phases", "change": "80% less work held", "before_ms": 499.27, "before_min_ms": 472.66, "before_max_ms": 551.30, "after_ms": 358.35, "after_min_ms": 323.88, "after_max_ms": 369.87, "replay_ms": 505.12, "recorded_ms": 528.46, "predicted": 1.4340, "measured": 1.3933, "error_pct": 2.92},
+    {"program": "decoy", "change": "index outside the lock", "before_ms": 704.86, "before_min_ms": 669.37, "before_max_ms": 713.31, "after_ms": 362.77, "after_min_ms": 352.27, "after_max_ms": 368.79, "replay_ms": 704.12, "recorded_ms": 709.63, "predicted": 1.9547, "measured": 1.9430, "error_pct": 0.60},
+    {"program": "stripes", "change": "split 8 ways", "before_ms": 388.92, "before_min_ms": 349.02, "before_max_ms": 428.85, "after_ms": 343.32, "after_min_ms": 335.88, "after_max_ms": 347.23, "replay_ms": 490.46, "recorded_ms": 600.53, "predicted": 1.5263, "measured": 1.1328, "error_pct": 34.74},
+    {"program": "blocking", "change": "block outside the lock", "before_ms": 827.88, "before_min_ms": 824.28, "before_max_ms": 852.00, "after_ms": 397.56, "after_min_ms": 392.72, "after_max_ms": 405.26, "replay_ms": 828.75, "recorded_ms": 838.08, "predicted": 2.0718, "measured": 2.0824, "error_pct": -0.51}
+  ],
+  "mean_abs_error_pct": 8.41,
+  "worst_error_pct": 34.74
+}
