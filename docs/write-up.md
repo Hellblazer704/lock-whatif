@@ -9,7 +9,7 @@ which is worse than a wrong prediction, because there is nothing to argue about.
 locks one shared cache from four threads took 817 ms. The replay said 594 ms. Another, which moves
 money between accounts under one lock, took 665 ms, and the replay said 288 ms.
 
-All numbers here come from one 4-core virtual machine and single recordings, so take them as
+All numbers here come from one 4-core virtual machine, single recordings and work in progress: take them as
 orders of magnitude.
 
 ## Something costs 10 microseconds
