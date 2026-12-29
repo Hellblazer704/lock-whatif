@@ -18,7 +18,7 @@ grep -q '</html>' "$tmp/t.html" || fail "no timeline"
 if command -v strip > /dev/null; then
   strip -o "$tmp/stripped" "$bin/lwi-workloads"
   "$bin/lock-whatif" record -o "$tmp/s" -- "$tmp/stripped" decoy before 2>/dev/null
-  [ "$("$bin/lock-whatif" report "$tmp/s" | grep -c 'lock at stripped+0x')" = 2 ] || fail "stripped locks merged"
+  [ "$("$bin/lock-whatif" report "$tmp/s" | grep -c '^ *[0-9]*  lock at stripped+0x')" = 2 ] || fail "stripped locks merged"
 fi
 
 expect() { # status, then arguments
