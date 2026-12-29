@@ -184,7 +184,8 @@ bool is_wrapper(const Frame& frame) {
     if (last == w) return true;
   for (const char* prefix : {"std::", "__gthread", "__gnu_cxx::", "pthread_", "void std::", "bool std::"})
     if (f.starts_with(prefix)) return true;
-  return f.empty() || f == "??" || f == "start_thread" || f == "clone3" || f == "__clone3";
+  return f.empty() || f == "??" || f == "start_thread" ||
+         f == "execute_native_thread_routine" || f == "clone3" || f == "__clone3";
 }
 
 // "ns::Cache::get(std::string const&) const" -> "ns::Cache::get"
@@ -280,7 +281,11 @@ void name_locks(const Trace& trace, Program& program) {
     if (auto s = trace.stacks.find(site); s != trace.stacks.end() && !s->second.empty())
       stack = s->second;
     for (std::uint64_t pc : stack) {
-      for (const Frame& f : sym.frames(pc)) {
+      const std::vector<Frame> frames = sym.frames(pc);
+      // Code without a name is most likely the caller being looked for. Walking on would name
+      // the lock after whatever started the thread.
+      if (frames.empty() || frames[0].function == "??") break;
+      for (const Frame& f : frames) {
         if (is_wrapper(f)) continue;
         name = "lock in " + short_name(f.function);
         if (!f.where.empty()) name += " (" + f.where + ")";
