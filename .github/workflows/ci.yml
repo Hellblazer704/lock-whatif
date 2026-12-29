@@ -52,7 +52,7 @@ jobs:
           cmake -S . -B build -G Ninja -DBUILD_TESTING=OFF \
             "-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc"
           cmake --build build
-          cmake --install build --strip --prefix "$name"
+          cmake --install build --prefix "$name"  # not stripped: validate needs symbols
           cp LICENSE README.md "$name"
           mkdir dist
           tar czf "dist/$name.tar.gz" "$name"
@@ -63,6 +63,7 @@ jobs:
           try/bin/lock-whatif record -o trace -- try/bin/lwi-workloads decoy before
           try/bin/lock-whatif report trace | tee report.txt
           grep -q 'Moving work out of .*index_lock.* helps most' report.txt
+          try/bin/lock-whatif validate --runs 1 decoy
       - uses: actions/upload-artifact@v4
         with:
           name: package

@@ -14,6 +14,13 @@ grep -q '</html>' "$tmp/t.html" || fail "no timeline"
 "$bin/lock-whatif" predict "$tmp/t" --move-out index_lock=90% | grep -q 'Predicted speedup: 1\.[2-9]' || fail "prediction out of range"
 "$bin/lock-whatif" predict "$tmp/t" --cores 1 --shorten index_lock=80% | grep -q 'Predicted speedup' || fail "--cores"
 
+# Without symbols, different locks must still be told apart.
+if command -v strip > /dev/null; then
+  strip -o "$tmp/stripped" "$bin/lwi-workloads"
+  "$bin/lock-whatif" record -o "$tmp/s" -- "$tmp/stripped" decoy before 2>/dev/null
+  [ "$("$bin/lock-whatif" report "$tmp/s" | grep -c 'lock at stripped+0x')" = 2 ] || fail "stripped locks merged"
+fi
+
 expect() { # status, then arguments
   want=$1; shift
   got=0; "$bin/lock-whatif" "$@" >/dev/null 2>&1 || got=$?

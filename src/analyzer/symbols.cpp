@@ -279,22 +279,17 @@ void name_locks(const Trace& trace, Program& program) {
     std::vector<std::uint64_t> stack{site};
     if (auto s = trace.stacks.find(site); s != trace.stacks.end() && !s->second.empty())
       stack = s->second;
-    std::string fallback;
     for (std::uint64_t pc : stack) {
       for (const Frame& f : sym.frames(pc)) {
-        std::string candidate = "lock in " + short_name(f.function);
-        if (!f.where.empty()) candidate += " (" + f.where + ")";
-        if (!is_wrapper(f)) {
-          name = std::move(candidate);
-          break;
-        }
-        if (fallback.empty() && !f.function.empty() && f.function != "??") fallback = candidate;
+        if (is_wrapper(f)) continue;
+        name = "lock in " + short_name(f.function);
+        if (!f.where.empty()) name += " (" + f.where + ")";
+        break;
       }
       if (!name.empty()) break;
     }
-    // Without debug information an inlined lambda leaves only library names; one is still
-    // better than an address.
-    if (name.empty()) name = fallback;
+    // Only library code has names, as in a stripped program. Naming the lock after that would
+    // merge unrelated locks into one, so use the address of the call.
     if (name.empty()) {
       char hex[48];
       const Mapping* m = sym.find(site);
